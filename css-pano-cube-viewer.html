@@ -1,0 +1,1480 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>CSS Cube Panorama Viewer</title>
+<style>
+  :root {
+    --size: 900px;
+    --half: 450px;
+    --perspective: 900px;
+    --yaw: 180deg;
+    --pitch: 0deg;
+    --panel-bg: rgba(10, 13, 18, 0.78);
+    --accent: #6ee7ff;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    height: 100%;
+    margin: 0;
+    overflow: hidden;
+    background: #05070a;
+    color: #e8edf5;
+    font: 13px/1.45 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+
+  #viewer {
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    perspective: var(--perspective);
+    perspective-origin: 50% 50%;
+    touch-action: none;
+    cursor: grab;
+    outline: none;
+    user-select: none;
+  }
+
+  #viewer.dragging { cursor: grabbing; }
+
+  #viewer.fullscreen-fallback {
+    z-index: 1000;
+    background: #05070a;
+  }
+
+  #scene {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 0;
+    height: 0;
+    transform-style: preserve-3d;
+    transform: translateZ(var(--perspective))
+               rotateX(var(--pitch))
+               rotateY(var(--yaw));
+    will-change: transform;
+  }
+
+  .face {
+    position: absolute;
+    left: calc(-1 * var(--half));
+    top: calc(-1 * var(--half));
+    width: var(--size);
+    height: var(--size);
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    background-color: #151a22;
+    background-image: var(--face-img, none);
+    background-size: cover;
+    background-position: center;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+    transform-style: preserve-3d;
+    color: #8fa0b8;
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .face::after {
+    content: attr(data-label);
+    opacity: 0;
+    transition: opacity 0.2s ease;
+    text-shadow: 0 1px 4px #000;
+  }
+
+  .face.loading::after,
+  .face.error::after { opacity: 0.9; }
+
+  .face.error { background-color: #3a1d24; }
+
+  /* Inward-facing cube faces without mirroring: camera at the cube center.
+     scaleZ(-1) reverses the face normal while preserving image orientation. */
+  .face[data-face="pz"] { transform: translateZ(var(--half)) scaleZ(-1); }
+  .face[data-face="nz"] { transform: rotateY(180deg) translateZ(var(--half)) scaleZ(-1); }
+  .face[data-face="px"] { transform: rotateY(90deg) translateZ(var(--half)) scaleZ(-1); }
+  .face[data-face="nx"] { transform: rotateY(-90deg) translateZ(var(--half)) scaleZ(-1); }
+  .face[data-face="py"] { transform: rotateX(90deg) translateZ(var(--half)) scaleZ(-1); }
+  .face[data-face="ny"] { transform: rotateX(-90deg) translateZ(var(--half)) scaleZ(-1); }
+
+  .toolbar {
+    position: absolute;
+    z-index: 10;
+    top: 12px;
+    left: 12px;
+    right: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    background: var(--panel-bg);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 12px;
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+  }
+
+  .toolbar label {
+    color: #9fb0c6;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+
+  .toolbar input[type="url"] {
+    flex: 1 1 320px;
+    min-width: 180px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.07);
+    color: #f2f6fb;
+    font: inherit;
+  }
+
+  .toolbar input[type="url"]:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(110, 231, 255, 0.15);
+  }
+
+  .toolbar select {
+    padding: 7px 10px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.07);
+    color: #f2f6fb;
+    font: inherit;
+  }
+
+  .toolbar select:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(110, 231, 255, 0.15);
+  }
+
+  .toolbar select:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  button {
+    padding: 7px 12px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.08);
+    color: #f2f6fb;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  button:hover { background: rgba(255, 255, 255, 0.14); }
+  button:active { transform: translateY(1px); }
+
+  button.primary {
+    border-color: rgba(110, 231, 255, 0.45);
+    background: rgba(110, 231, 255, 0.16);
+  }
+
+  .zoom-control {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+  }
+
+  .zoom-control input[type="range"] {
+    width: 140px;
+    accent-color: var(--accent);
+  }
+
+  #fovValue {
+    min-width: 52px;
+    text-align: right;
+    color: #bcd0e6;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .toolbar-content {
+    display: contents;
+  }
+
+  .menu-toggle {
+    flex: 0 0 auto;
+    width: 36px;
+    height: 30px;
+    padding: 7px 9px;
+    display: inline-flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+  }
+
+  .menu-toggle span {
+    display: block;
+    width: 18px;
+    height: 2px;
+    border-radius: 2px;
+    background: currentColor;
+  }
+
+  .toolbar.collapsed {
+    right: auto;
+    width: 44px;
+    height: 44px;
+    padding: 4px;
+    justify-content: center;
+    border-color: transparent;
+    border-radius: 10px;
+    background: rgba(10, 13, 18, 0.45);
+    box-shadow: none;
+  }
+
+  .toolbar.collapsed .toolbar-content {
+    display: none;
+  }
+
+  .toolbar.collapsed .menu-toggle {
+    width: 36px;
+    height: 36px;
+    padding: 9px;
+  }
+
+  .toolbar .status,
+  .toolbar .hint,
+  .toolbar .thumbs-toggle {
+    flex: 1 1 100%;
+    margin-top: 2px;
+    padding: 6px 8px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+  }
+
+  .toolbar .status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 12px;
+  }
+
+  .view-readout {
+    margin-left: auto;
+    color: #bcd0e6;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .toolbar .status.error {
+    color: #ffb4b4;
+    border-color: rgba(255, 120, 120, 0.35);
+  }
+
+  .toolbar .status.error .view-readout {
+    color: #bcd0e6;
+  }
+
+  .toolbar .hint {
+    color: #93a5bb;
+    font-size: 12px;
+  }
+
+  .thumbs-section {
+    flex: 1 1 100%;
+    margin-top: 2px;
+  }
+
+  .toolbar .thumbs-toggle {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    color: #cbd7e6;
+    font-size: 12px;
+    text-align: left;
+  }
+
+  .toolbar .thumbs-toggle:hover {
+    background: rgba(255, 255, 255, 0.08);
+  }
+
+  .thumbs-chevron {
+    display: inline-block;
+    transition: transform 120ms ease;
+  }
+
+  .thumbs-section.collapsed .thumbs-chevron {
+    transform: rotate(-90deg);
+  }
+
+  .thumbs-section.collapsed .face-strip {
+    display: none;
+  }
+
+  .face-strip {
+    flex: 1 1 100%;
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .face-thumb {
+    min-width: 0;
+    padding: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    align-items: center;
+    color: #cbd7e6;
+  }
+
+  .thumb-image {
+    width: 100%;
+    aspect-ratio: 1;
+    border-radius: 4px;
+    background-color: #151a22;
+    background-image: var(--face-img, none);
+    background-size: cover;
+    background-position: center;
+  }
+
+  .face-thumb.loading .thumb-image { background-color: #202734; }
+  .face-thumb.error .thumb-image { background-color: #3a1d24; }
+
+  .thumb-label {
+    width: 100%;
+    font-size: 10px;
+    line-height: 1.2;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .thumb-label b {
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  .failure-panel {
+    flex: 1 1 100%;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: rgba(255, 120, 120, 0.08);
+    border: 1px solid rgba(255, 120, 120, 0.28);
+    color: #ffb4b4;
+    font-size: 12px;
+  }
+
+  .failure-panel[hidden] { display: none; }
+
+  .failure-panel ul {
+    margin: 6px 0;
+    padding-left: 18px;
+    max-height: 96px;
+    overflow: auto;
+  }
+
+  .failure-panel li { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+  <div id="viewer" tabindex="0" aria-label="Cube panorama viewer. Drag to pan, scroll to zoom.">
+    <div id="scene" aria-hidden="true"></div>
+
+    <div id="toolbar" class="toolbar">
+      <button id="menuToggle" class="menu-toggle" type="button"
+              aria-label="Hide controls" aria-expanded="true" aria-controls="toolbarContent">
+        <span></span><span></span><span></span>
+      </button>
+      <div id="toolbarContent" class="toolbar-content">
+        <label for="url">Face URL</label>
+        <input id="url" type="url" spellcheck="false"
+               placeholder="https://example.com/pano_%.jpg"
+               autocomplete="off">
+        <label for="naming">Naming</label>
+        <select id="naming">
+          <option value="axis">px nx py ny pz nz</option>
+          <option value="axisWords">right left top bottom front back</option>
+          <option value="axisWordsCap">Right Left Top Bottom Front Back</option>
+          <option value="initials">r l u d f b</option>
+          <option value="fullWords">front back right left up down</option>
+          <option value="signed">+X -X +Y -Y +Z -Z</option>
+          <option value="posneg">posx negx posy negy posz negz</option>
+          <option value="num0">0 1 2 3 4 5</option>
+          <option value="num1">1 2 3 4 5 6</option>
+          <option value="pad0">00 01 02 03 04 05</option>
+          <option value="pad1">01 02 03 04 05 06</option>
+          <option value="capsA">A B C D E F</option>
+          <option value="lowerA">a b c d e f</option>
+        </select>
+        <label for="order">Order</label>
+        <select id="order">
+          <option value="axis">Right, Left, Up, Down, Front, Back</option>
+          <option value="frontRight">Front, Right, Back, Left, Up, Down</option>
+          <option value="frontBack">Front, Back, Right, Left, Up, Down</option>
+          <option value="rightLeft">Right, Left, Front, Back, Up, Down</option>
+          <option value="upDown">Up, Down, Front, Back, Right, Left</option>
+          <option value="alphabetical">Back, Down, Front, Left, Right, Up</option>
+          <option value="frontBackLeftRight">Front, Back, Left, Right, Up, Down</option>
+          <option value="leftRight">Left, Right, Front, Back, Up, Down</option>
+          <option value="pecCubeTile">Left, Right, Front, Back, Up, Down</option>
+        </select>
+        <label for="preset">Preset</label>
+        <select id="preset" aria-label="Saved presets">
+          <option value="">— Saved presets —</option>
+        </select>
+        <button id="savePreset" type="button">Save preset</button>
+        <button id="deletePreset" type="button">Delete preset</button>
+        <button id="load" class="primary" type="button">Load</button>
+        <button id="reset" type="button">Reset view</button>
+        <button id="copyLink" type="button">Copy link</button>
+        <button id="fullscreen" type="button">Fullscreen</button>
+        <div class="zoom-control">
+          <label for="zoom">Zoom</label>
+          <input id="zoom" type="range" min="-600" max="1500" step="1" value="0">
+          <span id="fovValue" title="Horizontal field of view">—°</span>
+        </div>
+        <div class="hint">Drag to pan · wheel/pinch to zoom · arrows pan · +/- zoom · 1–6 jump to faces · Home resets · F fullscreen · URI: ?url=…&amp;naming=0&amp;order=0&amp;yaw=…&amp;pitch=…&amp;zoom=…</div>
+        <div id="status" class="status">
+          <span id="statusMessage">Enter a URL template with one %. Naming and order set the face tokens.</span>
+          <span id="viewReadout" class="view-readout">yaw 180.0° · pitch 0.0° · zoom 0</span>
+        </div>
+        <section id="thumbsSection" class="thumbs-section">
+          <button id="thumbsToggle" class="thumbs-toggle" type="button"
+                  aria-expanded="true" aria-controls="faceStrip" aria-label="Hide face thumbnails">
+            <span>Face thumbnails</span>
+            <span class="thumbs-chevron" aria-hidden="true">▾</span>
+          </button>
+          <div id="faceStrip" class="face-strip" aria-label="Face thumbnails"></div>
+        </section>
+        <div id="failurePanel" class="failure-panel" hidden>
+          <strong>Failed faces</strong>
+          <ul id="failedList"></ul>
+          <button id="retryFailed" type="button">Retry failed faces</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  "use strict";
+
+  // Roles are fixed. Naming defines the token style; order defines which
+  // role occupies each position. Semantic naming styles ignore Order.
+  const FACES = [
+    { id: "px", label: "right / +X" },
+    { id: "nx", label: "left / -X" },
+    { id: "py", label: "top / +Y" },
+    { id: "ny", label: "bottom / -Y" },
+    { id: "pz", label: "front / +Z" },
+    { id: "nz", label: "back / -Z" }
+  ];
+
+  const FACE_VIEWS = {
+    front: { yaw: 180, pitch: 0, label: "front" },
+    right: { yaw: 90, pitch: 0, label: "right" },
+    back:  { yaw: 0, pitch: 0, label: "back" },
+    left:  { yaw: 270, pitch: 0, label: "left" },
+    up:    { yaw: 180, pitch: 89, label: "up" },
+    down:  { yaw: 180, pitch: -89, label: "down" }
+  };
+
+  const FACE_KEYS = {
+    "1": "front",
+    "2": "right",
+    "3": "back",
+    "4": "left",
+    "5": "up",
+    "6": "down"
+  };
+
+  const FACE_ID_TO_VIEW = {
+    px: "right",
+    nx: "left",
+    py: "up",
+    ny: "down",
+    pz: "front",
+    nz: "back"
+  };
+
+  const NAMINGS = {
+    axis:        { label: "px nx py ny pz nz", tokens: { px: "px", nx: "nx", py: "py", ny: "ny", pz: "pz", nz: "nz" } },
+    axisWords:   { label: "right left top bottom front back", tokens: { px: "right", nx: "left", py: "top", ny: "bottom", pz: "front", nz: "back" } },
+    axisWordsCap:{ label: "Right Left Top Bottom Front Back", tokens: { px: "Right", nx: "Left", py: "Top", ny: "Bottom", pz: "Front", nz: "Back" } },
+    initials:    { label: "r l u d f b", tokens: { px: "r", nx: "l", py: "u", ny: "d", pz: "f", nz: "b" } },
+    fullWords:   { label: "front back right left up down", tokens: { px: "right", nx: "left", py: "up", ny: "down", pz: "front", nz: "back" } },
+    signed:      { label: "+X -X +Y -Y +Z -Z", tokens: { px: "+X", nx: "-X", py: "+Y", ny: "-Y", pz: "+Z", nz: "-Z" } },
+    posneg:      { label: "posx negx posy negy posz negz", tokens: { px: "posx", nx: "negx", py: "posy", ny: "negy", pz: "posz", nz: "negz" } },
+    num0:        { label: "0 1 2 3 4 5", positional: true },
+    num1:        { label: "1 2 3 4 5 6", positional: true },
+    pad0:        { label: "00 01 02 03 04 05", positional: true },
+    pad1:        { label: "01 02 03 04 05 06", positional: true },
+    capsA:       { label: "A B C D E F", positional: true },
+    lowerA:      { label: "a b c d e f", positional: true }
+  };
+
+  const ORDERS = {
+    axis:               { label: "Right, Left, Up, Down, Front, Back", roles: ["px", "nx", "py", "ny", "pz", "nz"] },
+    frontRight:         { label: "Front, Right, Back, Left, Up, Down", roles: ["pz", "px", "nz", "nx", "py", "ny"] },
+    frontBack:          { label: "Front, Back, Right, Left, Up, Down", roles: ["pz", "nz", "px", "nx", "py", "ny"] },
+    rightLeft:          { label: "Right, Left, Front, Back, Up, Down", roles: ["px", "nx", "pz", "nz", "py", "ny"] },
+    upDown:             { label: "Up, Down, Front, Back, Right, Left", roles: ["py", "ny", "pz", "nz", "px", "nx"] },
+    alphabetical:       { label: "Back, Down, Front, Left, Right, Up", roles: ["nz", "ny", "pz", "nx", "px", "py"] },
+    frontBackLeftRight: { label: "Front, Back, Left, Right, Up, Down", roles: ["pz", "nz", "nx", "px", "py", "ny"] },
+    leftRight:          { label: "Left, Right, Front, Back, Up, Down", roles: ["nx", "px", "pz", "nz", "py", "ny"] },
+    pecCubeTile:        { label: "Left, Right, Front, Back, Up, Down", roles: ["nx", "px", "pz", "nz", "py", "ny"] }
+  };
+
+  const POSITIONAL = {
+    num0:  ["0",  "1",  "2",  "3",  "4",  "5"],
+    num1:  ["1",  "2",  "3",  "4",  "5",  "6"],
+    pad0:  ["00", "01", "02", "03", "04", "05"],
+    pad1:  ["01", "02", "03", "04", "05", "06"],
+    capsA: ["A",  "B",  "C",  "D",  "E",  "F"],
+    lowerA:["a",  "b",  "c",  "d",  "e",  "f"]
+  };
+
+  const SIZE = 900;
+  const HALF = SIZE / 2;
+
+  // Zoom changes the camera field of view, not the cube's position, so the
+  // camera always stays at the cube center and the cubic projection stays valid.
+  const BASE_PERSPECTIVE = 900;
+  const MIN_PERSPECTIVE = 300;
+  const MAX_PERSPECTIVE = 2400;
+  const MIN_ZOOM = MIN_PERSPECTIVE - BASE_PERSPECTIVE;
+  const MAX_ZOOM = MAX_PERSPECTIVE - BASE_PERSPECTIVE;
+
+  const viewer = document.getElementById("viewer");
+  const scene = document.getElementById("scene");
+  const toolbar = document.getElementById("toolbar");
+  const menuToggle = document.getElementById("menuToggle");
+  const urlInput = document.getElementById("url");
+  const namingSelect = document.getElementById("naming");
+  const orderSelect = document.getElementById("order");
+  const presetSelect = document.getElementById("preset");
+  const savePresetButton = document.getElementById("savePreset");
+  const deletePresetButton = document.getElementById("deletePreset");
+  const loadButton = document.getElementById("load");
+  const resetButton = document.getElementById("reset");
+  const copyButton = document.getElementById("copyLink");
+  const fullscreenButton = document.getElementById("fullscreen");
+  const zoomSlider = document.getElementById("zoom");
+  const fovValue = document.getElementById("fovValue");
+  const statusEl = document.getElementById("status");
+  const statusMessageEl = document.getElementById("statusMessage");
+  const viewReadoutEl = document.getElementById("viewReadout");
+  const faceStrip = document.getElementById("faceStrip");
+  const thumbsSection = document.getElementById("thumbsSection");
+  const thumbsToggle = document.getElementById("thumbsToggle");
+  const failurePanel = document.getElementById("failurePanel");
+  const failedList = document.getElementById("failedList");
+  const retryFailedButton = document.getElementById("retryFailed");
+
+  let yaw = 180;
+  let pitch = 0;
+  let zoom = 0;
+  let loadToken = 0;
+  let rafId = 0;
+  let viewAnimationId = 0;
+  let urlWriteTimer = 0;
+  const imageCache = new Map();
+  let failedFaces = [];
+  const pointers = new Map();
+  let pinchPrev = null;
+
+  const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+  const normalizeYaw = (value) => ((value % 360) + 360) % 360;
+  const round1 = (value) => Math.round(value * 10) / 10;
+
+  function scheduleRender() {
+    if (!rafId) rafId = requestAnimationFrame(render);
+  }
+
+  function currentPerspective() {
+    return clamp(BASE_PERSPECTIVE + zoom, MIN_PERSPECTIVE, MAX_PERSPECTIVE);
+  }
+
+  function updateFovReadout() {
+    const perspective = currentPerspective();
+    const width = Math.max(1, viewer.clientWidth);
+    const height = Math.max(1, viewer.clientHeight);
+    const horizontal = 2 * Math.atan(width / 2 / perspective) * 180 / Math.PI;
+    const vertical = 2 * Math.atan(height / 2 / perspective) * 180 / Math.PI;
+
+    fovValue.textContent = `${Math.round(horizontal)}°`;
+    fovValue.title = `Horizontal FOV ${horizontal.toFixed(1)}° · vertical FOV ${vertical.toFixed(1)}°`;
+  }
+
+  function render() {
+    rafId = 0;
+    const perspective = currentPerspective();
+    viewer.style.setProperty("--perspective", perspective.toFixed(1) + "px");
+    scene.style.setProperty("--yaw", yaw.toFixed(2) + "deg");
+    scene.style.setProperty("--pitch", pitch.toFixed(2) + "deg");
+    zoomSlider.value = String(Math.round(zoom));
+    updateFovReadout();
+    updateViewReadout();
+    scheduleUrlWrite();
+  }
+
+  function updateViewReadout() {
+    const zoomText = (zoom > 0 ? "+" : "") + Math.round(zoom);
+    viewReadoutEl.textContent =
+      `yaw ${normalizeYaw(yaw).toFixed(1)}° · pitch ${pitch.toFixed(1)}° · zoom ${zoomText}`;
+  }
+
+  function setStatus(message, isError = false) {
+    statusMessageEl.textContent = message;
+    statusEl.classList.toggle("error", isError);
+  }
+
+  function isPositional() {
+    const naming = NAMINGS[namingSelect.value];
+    return Boolean(naming && naming.positional);
+  }
+
+  function tokenFor(role) {
+    const naming = NAMINGS[namingSelect.value] || NAMINGS.axis;
+    if (!naming.positional) return naming.tokens[role];
+
+    const labels = POSITIONAL[namingSelect.value] || POSITIONAL.num0;
+    const order = ORDERS[orderSelect.value] || ORDERS.axis;
+    const index = order.roles.indexOf(role);
+    return labels[index >= 0 ? index : 0];
+  }
+
+  function resolvedTokens() {
+    return FACES.map((face) => tokenFor(face.id));
+  }
+
+  function syncOrderControl() {
+    orderSelect.disabled = !isPositional();
+    orderSelect.title = orderSelect.disabled
+      ? "Order applies only to positional names (numbers or letters)."
+      : "Choose which face occupies position 0, 1, 2, …";
+  }
+
+  function updateFaceHint() {
+    const orderNote = orderSelect.disabled
+      ? ""
+      : ` [order: ${(ORDERS[orderSelect.value] || ORDERS.axis).label}]`;
+    setStatus(`Enter a URL template with one %. Faces: ${resolvedTokens().join(" ")}${orderNote}.`);
+  }
+
+  function buildFaces() {
+    const nodes = FACES.map((face) => {
+      const token = tokenFor(face.id);
+      const el = document.createElement("div");
+      el.className = "face loading";
+      el.dataset.face = face.id;
+      el.dataset.label = token;
+      el.title = `${face.label} → ${token}`;
+      return el;
+    });
+    scene.replaceChildren(...nodes);
+    renderFaceStrip();
+  }
+
+  function renderFaceStrip() {
+    const thumbs = FACES.map((face) => {
+      const faceEl = scene.querySelector(`[data-face="${face.id}"]`);
+      const token = faceEl ? faceEl.dataset.label : tokenFor(face.id);
+      const imageValue = faceEl ? faceEl.style.getPropertyValue("--face-img") : "";
+      const state = faceEl && faceEl.classList.contains("error") ? "error"
+        : faceEl && !faceEl.classList.contains("loading") ? "loaded"
+        : "loading";
+
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = `face-thumb ${state}`;
+      button.dataset.face = face.id;
+      button.title = `${face.label} → ${token}; click to view`;
+
+      const image = document.createElement("span");
+      image.className = "thumb-image";
+      if (imageValue) image.style.setProperty("--face-img", imageValue);
+
+      const label = document.createElement("span");
+      label.className = "thumb-label";
+      label.textContent = `${face.label.split(" / ")[0]} · `;
+      const tokenEl = document.createElement("b");
+      tokenEl.textContent = token;
+      label.appendChild(tokenEl);
+
+      button.append(image, label);
+      return button;
+    });
+    faceStrip.replaceChildren(...thumbs);
+  }
+
+  function setFaceThumb(faceId, imageValue, state) {
+    const thumb = faceStrip.querySelector(`[data-face="${faceId}"]`);
+    if (!thumb) return;
+
+    const image = thumb.querySelector(".thumb-image");
+    if (imageValue) image.style.setProperty("--face-img", imageValue);
+    thumb.classList.toggle("loading", state === "loading");
+    thumb.classList.toggle("error", state === "error");
+  }
+
+  function showFailures(entries) {
+    failedFaces = entries.slice();
+    failurePanel.hidden = failedFaces.length === 0;
+    retryFailedButton.disabled = failedFaces.length === 0;
+
+    const items = failedFaces.map((entry) => {
+      const li = document.createElement("li");
+      li.textContent = `${entry.label} → ${entry.src}`;
+      return li;
+    });
+    failedList.replaceChildren(...items);
+  }
+
+  function cssUrl(url) {
+    const escaped = String(url)
+      .replace(/\\/g, "\\\\")
+      .replace(/"/g, '\\"')
+      .replace(/\r/g, "")
+      .replace(/\n/g, "\\A ");
+    return 'url("' + escaped + '")';
+  }
+
+  // A lone % becomes the face name; %% is a literal percent sign.
+  function expandTemplate(template, faceName) {
+    return template.replace(/%%|%/g, (match) => match === "%%" ? "%" : faceName);
+  }
+
+  function hasWildcard(template) {
+    return /(^|[^%])%(?!%)/.test(template);
+  }
+
+  // Query params: url (or uri), naming, order, yaw, pitch, zoom.
+  // Indexes are 0-based; view angles are in degrees.
+  function numberParam(params, key, min, max, fallback) {
+    const raw = params.get(key);
+    if (raw === null || raw.trim() === "") return fallback;
+    const value = Number(raw);
+    return Number.isFinite(value) ? clamp(value, min, max) : fallback;
+  }
+
+  function applyParamsFromSearch(search) {
+    const params = new URLSearchParams(search);
+    const template = params.has("url") ? params.get("url")
+      : params.has("uri") ? params.get("uri")
+      : params.has("faceUrl") ? params.get("faceUrl")
+      : null;
+    if (template !== null) urlInput.value = template;
+
+    const namingIndex = params.get("naming") ?? params.get("n");
+    if (namingIndex !== null && /^\d+$/.test(namingIndex)) {
+      const index = Number(namingIndex);
+      if (index >= 0 && index < namingSelect.options.length) namingSelect.selectedIndex = index;
+    }
+
+    const orderIndex = params.get("order") ?? params.get("o");
+    if (orderIndex !== null && /^\d+$/.test(orderIndex)) {
+      const index = Number(orderIndex);
+      if (index >= 0 && index < orderSelect.options.length) orderSelect.selectedIndex = index;
+    }
+
+    yaw = normalizeYaw(numberParam(params, "yaw", -Infinity, Infinity, yaw));
+    pitch = numberParam(params, "pitch", -89, 89, pitch);
+    zoom = numberParam(params, "zoom", MIN_ZOOM, MAX_ZOOM, zoom);
+
+    return template !== null && template !== "";
+  }
+
+  // Mirror the controls into the address bar. replaceState keeps repeated
+  // menu changes from filling browser history, while popstate still handles
+  // manual URL edits and back/forward navigation.
+  function writeUrl() {
+    const next = new URL(location.href);
+    const template = urlInput.value.trim();
+    if (template) next.searchParams.set("url", template);
+    else next.searchParams.delete("url");
+    next.searchParams.delete("uri");
+    next.searchParams.delete("faceUrl");
+    next.searchParams.delete("n");
+    next.searchParams.delete("o");
+    next.searchParams.set("naming", String(Math.max(0, namingSelect.selectedIndex)));
+    next.searchParams.set("order", String(Math.max(0, orderSelect.selectedIndex)));
+    next.searchParams.set("yaw", round1(normalizeYaw(yaw)).toFixed(1));
+    next.searchParams.set("pitch", round1(pitch).toFixed(1));
+    next.searchParams.set("zoom", String(Math.round(zoom)));
+
+    const current = location.pathname + location.search + location.hash;
+    const updated = next.pathname + next.search + next.hash;
+    if (updated !== current) history.replaceState({ pano: true }, "", updated);
+  }
+
+  function scheduleUrlWrite() {
+    if (urlWriteTimer) return;
+    urlWriteTimer = setTimeout(() => {
+      urlWriteTimer = 0;
+      writeUrl();
+    }, 250);
+  }
+
+  // Stagger and retry so simple/single-threaded image servers don't reset
+  // connections when all six faces are requested at once.
+  function loadImageWithRetry(src, el, token, index, done) {
+    if (token !== loadToken) {
+      done(false);
+      return;
+    }
+
+    const cached = imageCache.get(src);
+    if (cached) {
+      el.style.setProperty("--face-img", cached);
+      el.classList.remove("loading", "error");
+      setFaceThumb(el.dataset.face, cached, "loaded");
+      done(true);
+      return;
+    }
+
+    let attempts = 0;
+
+    function attempt() {
+      if (token !== loadToken) {
+        done(false);
+        return;
+      }
+
+      const img = new Image();
+
+      img.onload = () => {
+        if (token !== loadToken) {
+          done(false);
+          return;
+        }
+        const css = cssUrl(src);
+        imageCache.delete(src);
+        imageCache.set(src, css);
+        while (imageCache.size > 96) imageCache.delete(imageCache.keys().next().value);
+
+        el.style.setProperty("--face-img", css);
+        el.classList.remove("loading", "error");
+        setFaceThumb(el.dataset.face, css, "loaded");
+        done(true);
+      };
+
+      img.onerror = () => {
+        if (token !== loadToken) {
+          done(false);
+          return;
+        }
+        attempts += 1;
+        if (attempts < 3) {
+          setTimeout(attempt, 180 * attempts);
+        } else {
+          el.classList.remove("loading");
+          el.classList.add("error");
+          setFaceThumb(el.dataset.face, "", "error");
+          done(false);
+        }
+      };
+
+      img.src = src;
+    }
+
+    setTimeout(attempt, index * 70);
+  }
+
+  function loadPanorama() {
+    const template = urlInput.value.trim();
+
+    if (!template) {
+      setStatus("Enter a URL template first.", true);
+      return;
+    }
+    if (!hasWildcard(template)) {
+      setStatus("The template needs one % wildcard, e.g. https://host/pano_%.jpg", true);
+      return;
+    }
+
+    writeUrl();
+    showFailures([]);
+
+    const token = ++loadToken;
+    const mixedContent = location.protocol === "https:" && /^http:/i.test(template);
+    setStatus(mixedContent
+      ? "Warning: http images may be blocked on this https page."
+      : "Loading 6 faces…", mixedContent);
+
+    buildFaces();
+    const faceNodes = Array.from(scene.children);
+    let loaded = 0;
+    const failures = [];
+
+    FACES.forEach((face, index) => {
+      const el = faceNodes[index];
+      const src = expandTemplate(template, tokenFor(face.id));
+
+      loadImageWithRetry(src, el, token, index, (ok) => {
+        if (token !== loadToken) return;
+        if (ok) loaded += 1;
+        else failures.push({ faceId: face.id, label: face.label, src });
+        finish();
+      });
+    });
+
+    function finish() {
+      if (token !== loadToken) return;
+      if (loaded + failures.length < FACES.length) return;
+
+      if (failures.length) {
+        showFailures(failures);
+        setStatus(`Loaded ${loaded}/6 faces · ${failures.length} failed — details below.`, true);
+      } else {
+        showFailures([]);
+        setStatus("Loaded all 6 faces.");
+      }
+    }
+  }
+
+  function retryFailedFaces() {
+    if (!failedFaces.length) return;
+
+    const entries = failedFaces.slice();
+    const token = ++loadToken;
+    let pending = entries.length;
+    let loaded = 0;
+    const stillFailed = [];
+
+    setStatus(`Retrying ${entries.length} face${entries.length === 1 ? "" : "s"}…`);
+
+    entries.forEach((entry, index) => {
+      const el = scene.querySelector(`[data-face="${entry.faceId}"]`);
+      if (!el) {
+        stillFailed.push(entry);
+        if (--pending === 0) finishRetry();
+        return;
+      }
+
+      loadImageWithRetry(entry.src, el, token, index, (ok) => {
+        if (token !== loadToken) return;
+        if (ok) loaded += 1;
+        else stillFailed.push(entry);
+        if (--pending === 0) finishRetry();
+      });
+    });
+
+    function finishRetry() {
+      showFailures(stillFailed);
+      if (stillFailed.length) {
+        setStatus(
+          `Retried ${entries.length} faces · ${stillFailed.length} still failed — details below.`,
+          true
+        );
+      } else {
+        setStatus(`Retried ${entries.length} faces · all loaded.`);
+      }
+    }
+  }
+
+  retryFailedButton.addEventListener("click", retryFailedFaces);
+
+  function cancelViewAnimation() {
+    if (!viewAnimationId) return;
+    cancelAnimationFrame(viewAnimationId);
+    viewAnimationId = 0;
+  }
+
+  function resetView() {
+    cancelViewAnimation();
+    yaw = 180;
+    pitch = 0;
+    zoom = 0;
+    scheduleRender();
+  }
+
+  function jumpToFace(name) {
+    const target = FACE_VIEWS[name];
+    if (!target) return;
+
+    cancelViewAnimation();
+    const startYaw = normalizeYaw(yaw);
+    const startPitch = pitch;
+    const targetYaw = normalizeYaw(target.yaw);
+    const deltaYaw = ((targetYaw - startYaw + 540) % 360) - 180;
+    const endYaw = startYaw + deltaYaw;
+    const endPitch = clamp(target.pitch, -89, 89);
+    const startTime = performance.now();
+    const duration = 420;
+
+    function step(now) {
+      const t = clamp((now - startTime) / duration, 0, 1);
+      const eased = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+
+      yaw = normalizeYaw(startYaw + (endYaw - startYaw) * eased);
+      pitch = startPitch + (endPitch - startPitch) * eased;
+      scheduleRender();
+
+      if (t < 1) {
+        viewAnimationId = requestAnimationFrame(step);
+      } else {
+        viewAnimationId = 0;
+        yaw = targetYaw;
+        pitch = endPitch;
+        scheduleRender();
+        setStatus(`View: ${target.label}.`);
+      }
+    }
+
+    viewAnimationId = requestAnimationFrame(step);
+  }
+
+  faceStrip.addEventListener("click", (event) => {
+    const button = event.target.closest(".face-thumb");
+    if (!button) return;
+    const view = FACE_ID_TO_VIEW[button.dataset.face];
+    if (view) jumpToFace(view);
+  });
+
+  function setToolbarCollapsed(collapsed, save = true) {
+    toolbar.classList.toggle("collapsed", collapsed);
+    menuToggle.setAttribute("aria-expanded", String(!collapsed));
+    menuToggle.setAttribute("aria-label", collapsed ? "Show controls" : "Hide controls");
+    if (save) {
+      try { localStorage.setItem("pano-toolbar-collapsed", collapsed ? "1" : "0"); } catch (_) {}
+    }
+  }
+
+  menuToggle.addEventListener("click", () => {
+    setToolbarCollapsed(!toolbar.classList.contains("collapsed"));
+  });
+
+  function setThumbsCollapsed(collapsed, save = true) {
+    thumbsSection.classList.toggle("collapsed", collapsed);
+    thumbsToggle.setAttribute("aria-expanded", String(!collapsed));
+    thumbsToggle.setAttribute("aria-label", collapsed ? "Show face thumbnails" : "Hide face thumbnails");
+    if (save) {
+      try { localStorage.setItem("pano-thumbs-collapsed", collapsed ? "1" : "0"); } catch (_) {}
+    }
+  }
+
+  thumbsToggle.addEventListener("click", () => {
+    setThumbsCollapsed(!thumbsSection.classList.contains("collapsed"));
+  });
+
+  function commitUrlInput() {
+    writeUrl();
+    loadPanorama();
+  }
+
+  loadButton.addEventListener("click", commitUrlInput);
+
+  function applySelectorChange(storageKey, select) {
+    try { localStorage.setItem(storageKey, select.value); } catch (_) {}
+    syncOrderControl();
+    if (urlInput.value.trim()) {
+      loadPanorama();
+    } else {
+      writeUrl();
+      buildFaces();
+      updateFaceHint();
+    }
+  }
+
+  namingSelect.addEventListener("change", () => applySelectorChange("pano-naming", namingSelect));
+  orderSelect.addEventListener("change", () => applySelectorChange("pano-order", orderSelect));
+
+  const PRESET_KEY = "pano-presets";
+  let presets = [];
+
+  function validPreset(item) {
+    return Boolean(item)
+      && typeof item.name === "string" && item.name.trim()
+      && typeof item.url === "string"
+      && Number.isInteger(item.naming) && item.naming >= 0 && item.naming < namingSelect.options.length
+      && Number.isInteger(item.order) && item.order >= 0 && item.order < orderSelect.options.length;
+  }
+
+  function loadPresets() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(PRESET_KEY) || "[]");
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter(validPreset).map((item) => ({
+        name: item.name.trim(),
+        url: item.url,
+        naming: item.naming,
+        order: item.order
+      }));
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function savePresets() {
+    try {
+      localStorage.setItem(PRESET_KEY, JSON.stringify(presets));
+      return true;
+    } catch (_) {
+      setStatus("Could not save presets in this browser.", true);
+      return false;
+    }
+  }
+
+  function renderPresetOptions() {
+    const previous = presetSelect.value;
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = "— Saved presets —";
+    presetSelect.replaceChildren(placeholder);
+
+    presets.forEach((preset, index) => {
+      const option = document.createElement("option");
+      option.value = String(index);
+      option.textContent = preset.name;
+      presetSelect.add(option);
+    });
+
+    presetSelect.value = previous !== "" && presets[Number(previous)] ? previous : "";
+    deletePresetButton.disabled = presets.length === 0;
+  }
+
+  function applyPreset(index) {
+    const preset = presets[index];
+    if (!preset) return;
+
+    urlInput.value = preset.url;
+    namingSelect.selectedIndex = preset.naming;
+    orderSelect.selectedIndex = preset.order;
+
+    try {
+      localStorage.setItem("pano-naming", namingSelect.value);
+      localStorage.setItem("pano-order", orderSelect.value);
+    } catch (_) {}
+
+    syncOrderControl();
+
+    if (preset.url.trim()) {
+      loadPanorama();
+    } else {
+      writeUrl();
+      buildFaces();
+      updateFaceHint();
+    }
+  }
+
+  function saveCurrentPreset() {
+    const raw = presetSelect.value;
+    const selected = raw !== "" ? presets[Number(raw)] : null;
+    const answer = window.prompt("Preset name:", selected ? selected.name : "");
+    if (answer === null) return;
+
+    const name = answer.trim() || (selected ? selected.name : `Preset ${presets.length + 1}`);
+    const entry = {
+      name,
+      url: urlInput.value.trim(),
+      naming: Math.max(0, namingSelect.selectedIndex),
+      order: Math.max(0, orderSelect.selectedIndex)
+    };
+    const existing = presets.findIndex((preset) => preset.name.toLowerCase() === name.toLowerCase());
+
+    if (existing >= 0) presets[existing] = entry;
+    else presets.push(entry);
+
+    if (!savePresets()) return;
+    renderPresetOptions();
+    presetSelect.value = String(existing >= 0 ? existing : presets.length - 1);
+    setStatus(`Saved preset “${name}”.`);
+  }
+
+  function deleteSelectedPreset() {
+    const raw = presetSelect.value;
+    if (raw === "" || !presets[Number(raw)]) {
+      setStatus("Choose a preset to delete.", true);
+      return;
+    }
+
+    const index = Number(raw);
+    const name = presets[index].name;
+    presets.splice(index, 1);
+
+    if (!savePresets()) return;
+    renderPresetOptions();
+    setStatus(`Deleted preset “${name}”.`);
+  }
+
+  presetSelect.addEventListener("change", () => {
+    if (presetSelect.value !== "") applyPreset(Number(presetSelect.value));
+  });
+  savePresetButton.addEventListener("click", saveCurrentPreset);
+  deletePresetButton.addEventListener("click", deleteSelectedPreset);
+
+  urlInput.addEventListener("change", commitUrlInput);
+
+  urlInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      commitUrlInput();
+    }
+  });
+
+  resetButton.addEventListener("click", resetView);
+
+  async function copyCurrentLink() {
+    if (urlWriteTimer) {
+      clearTimeout(urlWriteTimer);
+      urlWriteTimer = 0;
+    }
+    writeUrl();
+
+    const link = location.href;
+    let copied = false;
+
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(link);
+        copied = true;
+      }
+    } catch (_) {}
+
+    if (!copied) {
+      const textarea = document.createElement("textarea");
+      textarea.value = link;
+      textarea.setAttribute("readonly", "");
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      document.body.appendChild(textarea);
+      textarea.select();
+      try { copied = document.execCommand("copy"); } catch (_) {}
+      textarea.remove();
+    }
+
+    if (copied) {
+      copyButton.textContent = "Copied!";
+      setStatus("Link copied to clipboard.");
+      setTimeout(() => { copyButton.textContent = "Copy link"; }, 1200);
+    } else {
+      setStatus("Copy failed — copy the URL from the address bar.", true);
+    }
+  }
+
+  copyButton.addEventListener("click", copyCurrentLink);
+
+  let fullscreenFallback = false;
+  let fullscreenToken = 0;
+
+  function nativeFullscreenElement() {
+    return document.fullscreenElement || document.webkitFullscreenElement || null;
+  }
+
+  function isFullscreenActive() {
+    return Boolean(nativeFullscreenElement()) || fullscreenFallback;
+  }
+
+  function wait(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  function updateFullscreenButton() {
+    fullscreenButton.textContent = isFullscreenActive() ? "Exit fullscreen" : "Fullscreen";
+  }
+
+  function setFullscreenFallback(active) {
+    fullscreenFallback = active;
+    viewer.classList.toggle("fullscreen-fallback", active);
+    updateFullscreenButton();
+    updateFovReadout();
+  }
+
+  async function enterFullscreen() {
+    const token = ++fullscreenToken;
+    const request = viewer.requestFullscreen || viewer.webkitRequestFullscreen;
+    let nativeFailed = !request;
+
+    if (request) {
+      try {
+        const result = request.call(viewer);
+        if (result && typeof result.then === "function") {
+          await Promise.race([
+            result.catch(() => { nativeFailed = true; }),
+            wait(400)
+          ]);
+        }
+      } catch (_) {
+        nativeFailed = true;
+      }
+    }
+
+    if (token !== fullscreenToken) return;
+    if (!nativeFailed && nativeFullscreenElement()) return;
+
+    setFullscreenFallback(true);
+    if (nativeFailed) setStatus("Native fullscreen unavailable — using full-window view.");
+  }
+
+  async function exitFullscreen() {
+    fullscreenToken++;
+    const native = nativeFullscreenElement();
+    if (native) {
+      const exit = document.exitFullscreen || document.webkitExitFullscreen;
+      if (exit) {
+        try { await exit.call(document); } catch (_) {}
+      }
+    }
+    setFullscreenFallback(false);
+  }
+
+  async function toggleFullscreen() {
+    if (isFullscreenActive()) {
+      await exitFullscreen();
+    } else {
+      await enterFullscreen();
+    }
+  }
+
+  fullscreenButton.addEventListener("click", toggleFullscreen);
+
+  function onFullscreenChange() {
+    if (nativeFullscreenElement()) {
+      fullscreenToken++;
+      setFullscreenFallback(false);
+    }
+    updateFullscreenButton();
+    updateFovReadout();
+  }
+
+  document.addEventListener("fullscreenchange", onFullscreenChange);
+  document.addEventListener("webkitfullscreenchange", onFullscreenChange);
+
+  zoomSlider.addEventListener("input", () => {
+    cancelViewAnimation();
+    zoom = Number(zoomSlider.value);
+    scheduleRender();
+  });
+
+  viewer.addEventListener("wheel", (event) => {
+    if (event.target.closest(".toolbar")) return;
+    event.preventDefault();
+    cancelViewAnimation();
+    zoom = clamp(zoom - event.deltaY * 0.5, MIN_ZOOM, MAX_ZOOM);
+    scheduleRender();
+  }, { passive: false });
+
+  viewer.addEventListener("pointerdown", (event) => {
+    if (event.target.closest(".toolbar")) return;
+    cancelViewAnimation();
+    viewer.focus({ preventScroll: true });
+    viewer.setPointerCapture(event.pointerId);
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    viewer.classList.add("dragging");
+    pinchPrev = null;
+  });
+
+  viewer.addEventListener("pointermove", (event) => {
+    const previous = pointers.get(event.pointerId);
+    if (!previous) return;
+
+    const dx = event.clientX - previous.x;
+    const dy = event.clientY - previous.y;
+    previous.x = event.clientX;
+    previous.y = event.clientY;
+
+    if (pointers.size === 1) {
+      yaw -= dx * 0.25;
+      pitch = clamp(pitch + dy * 0.25, -89, 89);
+    } else if (pointers.size === 2) {
+      const [a, b] = Array.from(pointers.values());
+      const distance = Math.hypot(a.x - b.x, a.y - b.y);
+      const midpoint = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+
+      if (pinchPrev) {
+        zoom = clamp(zoom + (distance - pinchPrev.distance) * 0.8, MIN_ZOOM, MAX_ZOOM);
+        yaw -= (midpoint.x - pinchPrev.midpoint.x) * 0.18;
+        pitch = clamp(pitch + (midpoint.y - pinchPrev.midpoint.y) * 0.18, -89, 89);
+      }
+      pinchPrev = { distance, midpoint };
+    }
+
+    scheduleRender();
+  });
+
+  function endPointer(event) {
+    pointers.delete(event.pointerId);
+    if (pointers.size < 2) pinchPrev = null;
+    if (pointers.size === 0) viewer.classList.remove("dragging");
+  }
+
+  viewer.addEventListener("pointerup", endPointer);
+  viewer.addEventListener("pointercancel", endPointer);
+
+  viewer.addEventListener("keydown", (event) => {
+    if (event.target.closest(".toolbar")) return;
+
+    if (FACE_KEYS[event.key]) {
+      event.preventDefault();
+      jumpToFace(FACE_KEYS[event.key]);
+      return;
+    }
+
+    cancelViewAnimation();
+    const step = event.shiftKey ? 10 : 3;
+    switch (event.key) {
+      case "ArrowLeft":  yaw += step; break;
+      case "ArrowRight": yaw -= step; break;
+      case "ArrowUp":    pitch = clamp(pitch - step, -89, 89); break;
+      case "ArrowDown":  pitch = clamp(pitch + step, -89, 89); break;
+      case "+":
+      case "=":          zoom = clamp(zoom + 30, MIN_ZOOM, MAX_ZOOM); break;
+      case "-":
+      case "_":          zoom = clamp(zoom - 30, MIN_ZOOM, MAX_ZOOM); break;
+      case "Home":       resetView(); break;
+      case "f":
+      case "F":          void toggleFullscreen(); break;
+      default: return;
+    }
+    event.preventDefault();
+    scheduleRender();
+  });
+
+  zoomSlider.min = String(MIN_ZOOM);
+  zoomSlider.max = String(MAX_ZOOM);
+  window.addEventListener("resize", updateFovReadout);
+
+  try {
+    const savedNaming = localStorage.getItem("pano-naming");
+    if (savedNaming && NAMINGS[savedNaming]) namingSelect.value = savedNaming;
+
+    const savedOrder = localStorage.getItem("pano-order");
+    if (savedOrder && ORDERS[savedOrder]) orderSelect.value = savedOrder;
+
+    setToolbarCollapsed(localStorage.getItem("pano-toolbar-collapsed") !== "0", false);
+    setThumbsCollapsed(localStorage.getItem("pano-thumbs-collapsed") === "1", false);
+  } catch (_) {}
+
+  presets = loadPresets();
+  renderPresetOptions();
+
+  window.addEventListener("popstate", () => {
+    const hasUrl = applyParamsFromSearch(location.search);
+    syncOrderControl();
+    buildFaces();
+    updateFaceHint();
+    render();
+    if (hasUrl) loadPanorama();
+  });
+
+  const uriHasUrl = applyParamsFromSearch(location.search);
+
+  syncOrderControl();
+  buildFaces();
+  updateFaceHint();
+  render();
+
+  if (uriHasUrl) loadPanorama();
+})();
+</script>
+</body>
+</html>
