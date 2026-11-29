@@ -463,6 +463,14 @@
     </div>
   </div>
 
+<script id="embeddedPresets" type="application/json">[
+  {
+    "name": "Park",
+    "url": "https://threejs.org/examples/textures/cube/Park2/%.jpg",
+    "naming": 6,
+    "order": 0
+  }
+]</script>
 <script>
 (() => {
   "use strict";
@@ -1089,6 +1097,7 @@
   orderSelect.addEventListener("change", () => applySelectorChange("pano-order", orderSelect));
 
   const PRESET_KEY = "pano-presets";
+  const EMBEDDED_PRESETS_KEY = "pano-embedded-presets-initialized";
   let presets = [];
 
   function validPreset(item) {
@@ -1100,18 +1109,58 @@
   }
 
   function loadPresets() {
+    const embeddedPresetsElement = document.getElementById("embeddedPresets");
+    let loaded = [];
+    let shouldImportEmbedded = true;
     try {
-      const parsed = JSON.parse(localStorage.getItem(PRESET_KEY) || "[]");
-      if (!Array.isArray(parsed)) return [];
-      return parsed.filter(validPreset).map((item) => ({
-        name: item.name.trim(),
-        url: item.url,
-        naming: item.naming,
-        order: item.order
-      }));
+      const stored = localStorage.getItem(PRESET_KEY);
+      const parsed = JSON.parse(stored || "[]");
+      if (Array.isArray(parsed)) {
+        loaded = parsed.filter(validPreset).map((item) => ({
+          name: item.name.trim(),
+          url: item.url,
+          naming: item.naming,
+          order: item.order
+        }));
+      }
     } catch (_) {
-      return [];
+      loaded = [];
+      setStatus("Could not read saved presets in this browser.", true);
     }
+    try {
+      shouldImportEmbedded = localStorage.getItem(EMBEDDED_PRESETS_KEY) !== "1";
+    } catch (_) {
+      setStatus("Could not check whether the embedded preset was initialized.", true);
+    }
+
+    try {
+      const embedded = JSON.parse(embeddedPresetsElement.textContent || "[]");
+      if (!Array.isArray(embedded)) throw new TypeError("Embedded presets must be an array.");
+      const validEmbedded = embedded.filter(validPreset);
+      if (shouldImportEmbedded && validEmbedded.length) {
+        validEmbedded.forEach((item) => {
+          const exists = loaded.some((preset) => preset.name.toLowerCase() === item.name.trim().toLowerCase());
+          if (!exists) {
+            loaded.push({
+              name: item.name.trim(),
+              url: item.url,
+              naming: item.naming,
+              order: item.order
+            });
+          }
+        });
+        try {
+          localStorage.setItem(PRESET_KEY, JSON.stringify(loaded));
+          localStorage.setItem(EMBEDDED_PRESETS_KEY, "1");
+        } catch (_) {
+          setStatus("Could not save the embedded preset in this browser.", true);
+        }
+      }
+    } catch (_) {
+      setStatus("Could not read presets embedded in this HTML.", true);
+    }
+
+    return loaded;
   }
 
   function savePresets() {
