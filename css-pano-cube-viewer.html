@@ -9,7 +9,7 @@
     --size: 900px;
     --half: 450px;
     --perspective: 900px;
-    --yaw: 180deg;
+    --yaw: 0deg;
     --pitch: 0deg;
     --panel-bg: rgba(10, 13, 18, 0.78);
     --accent: #6ee7ff;
@@ -68,11 +68,6 @@
     place-items: center;
     overflow: hidden;
     background-color: #151a22;
-    background-image: var(--face-img, none);
-    background-size: cover;
-    background-position: center;
-    backface-visibility: hidden;
-    -webkit-backface-visibility: hidden;
     transform-style: preserve-3d;
     color: #8fa0b8;
     font-size: 12px;
@@ -92,14 +87,25 @@
 
   .face.error { background-color: #3a1d24; }
 
-  /* Inward-facing cube faces without mirroring: camera at the cube center.
-     scaleZ(-1) reverses the face normal while preserving image orientation. */
-  .face[data-face="pz"] { transform: translateZ(var(--half)) scaleZ(-1); }
-  .face[data-face="nz"] { transform: rotateY(180deg) translateZ(var(--half)) scaleZ(-1); }
-  .face[data-face="px"] { transform: rotateY(90deg) translateZ(var(--half)) scaleZ(-1); }
-  .face[data-face="nx"] { transform: rotateY(-90deg) translateZ(var(--half)) scaleZ(-1); }
-  .face[data-face="py"] { transform: rotateX(90deg) translateZ(var(--half)) scaleZ(-1); }
-  .face[data-face="ny"] { transform: rotateX(-90deg) translateZ(var(--half)) scaleZ(-1); }
+  .face-image {
+    position: absolute;
+    inset: 0;
+    background-image: var(--face-img, none);
+    background-size: cover;
+    background-position: center;
+    pointer-events: none;
+  }
+
+  /* Standard cubemap faces: pure rotations and translations around a camera
+     at the cube center (as in Pannellum's CSS fallback). Backface culling is
+     left at its default because the cube is closed; no scaleZ(-1) and no
+     separate image flip are needed for text to read correctly. */
+  .face[data-face="pz"] { transform: translateZ(var(--half)) rotateY(180deg); }
+  .face[data-face="nz"] { transform: rotateY(180deg) translateZ(var(--half)) rotateY(180deg); }
+  .face[data-face="px"] { transform: rotateY(-90deg) translateZ(calc(-1 * var(--half))); }
+  .face[data-face="nx"] { transform: rotateY(90deg) translateZ(calc(-1 * var(--half))); }
+  .face[data-face="py"] { transform: rotateX(90deg) translateZ(var(--half)) rotateY(180deg); }
+  .face[data-face="ny"] { transform: rotateX(-90deg) translateZ(var(--half)) rotateY(180deg); }
 
   .toolbar {
     position: absolute;
@@ -388,9 +394,9 @@
   <div id="viewer" tabindex="0" aria-label="Cube panorama viewer. Drag to pan, scroll to zoom.">
     <div id="scene" aria-hidden="true"></div>
 
-    <div id="toolbar" class="toolbar">
+    <div id="toolbar" class="toolbar collapsed">
       <button id="menuToggle" class="menu-toggle" type="button"
-              aria-label="Hide controls" aria-expanded="true" aria-controls="toolbarContent">
+              aria-label="Show controls" aria-expanded="false" aria-controls="toolbarContent">
         <span></span><span></span><span></span>
       </button>
       <div id="toolbarContent" class="toolbar-content">
@@ -400,19 +406,20 @@
                autocomplete="off">
         <label for="naming">Naming</label>
         <select id="naming">
-          <option value="axis">px nx py ny pz nz</option>
-          <option value="axisWords">right left top bottom front back</option>
-          <option value="axisWordsCap">Right Left Top Bottom Front Back</option>
-          <option value="initials">r l u d f b</option>
-          <option value="fullWords">front back right left up down</option>
-          <option value="signed">+X -X +Y -Y +Z -Z</option>
-          <option value="posneg">posx negx posy negy posz negz</option>
+          <option value="axis">px nx py ny nz pz</option>
+          <option value="axisWords">right left top bottom back front</option>
+          <option value="axisWordsCap">Right Left Top Bottom Back Front</option>
+          <option value="initials">r l u d b f</option>
+          <option value="fullWords">right left up down back front</option>
+          <option value="signed">+X -X +Y -Y -Z +Z</option>
+          <option value="posneg">posx negx posy negy negz posz</option>
           <option value="num0">0 1 2 3 4 5</option>
           <option value="num1">1 2 3 4 5 6</option>
           <option value="pad0">00 01 02 03 04 05</option>
           <option value="pad1">01 02 03 04 05 06</option>
           <option value="capsA">A B C D E F</option>
           <option value="lowerA">a b c d e f</option>
+          <option value="threePosNeg">negx posx posy negy posz negz (three.js)</option>
         </select>
         <label for="order">Order</label>
         <select id="order">
@@ -444,7 +451,7 @@
         <div class="hint">Drag to pan · wheel/pinch to zoom · arrows pan · +/- zoom · 1–6 jump to faces · Home resets · F fullscreen · URI: ?url=…&amp;naming=0&amp;order=0&amp;yaw=…&amp;pitch=…&amp;zoom=…</div>
         <div id="status" class="status">
           <span id="statusMessage">Enter a URL template with one %. Naming and order set the face tokens.</span>
-          <span id="viewReadout" class="view-readout">yaw 180.0° · pitch 0.0° · zoom 0</span>
+          <span id="viewReadout" class="view-readout">yaw 0.0° · pitch 0.0° · zoom 0</span>
         </div>
         <section id="thumbsSection" class="thumbs-section">
           <button id="thumbsToggle" class="thumbs-toggle" type="button"
@@ -467,7 +474,19 @@
   {
     "name": "Park",
     "url": "https://threejs.org/examples/textures/cube/Park2/%.jpg",
-    "naming": 6,
+    "naming": 13,
+    "order": 0
+  },
+  {
+    "name": "Test_Cartesian",
+    "url": "https://raw.githubusercontent.com/webworldtree/css-pano-cube-viewer/refs/heads/main/test-images/test-cube-cartesian/%.jpg",
+    "naming": 0,
+    "order": 0
+  },
+  {
+    "name": "Test_Directional",
+    "url": "https://raw.githubusercontent.com/webworldtree/css-pano-cube-viewer/refs/heads/main/test-images/test-cube-directional/%.jpg",
+    "naming": 1,
     "order": 0
   }
 ]</script>
@@ -482,14 +501,14 @@
     { id: "nx", label: "left / -X" },
     { id: "py", label: "top / +Y" },
     { id: "ny", label: "bottom / -Y" },
-    { id: "pz", label: "front / +Z" },
-    { id: "nz", label: "back / -Z" }
+    { id: "pz", label: "back / +Z" },
+    { id: "nz", label: "front / -Z" }
   ];
 
   const FACE_VIEWS = {
-    front: { yaw: 180, pitch: 0, label: "front" },
+    front: { yaw: 0, pitch: 0, label: "front" },
     right: { yaw: 90, pitch: 0, label: "right" },
-    back:  { yaw: 0, pitch: 0, label: "back" },
+    back:  { yaw: 180, pitch: 0, label: "back" },
     left:  { yaw: 270, pitch: 0, label: "left" },
     up:    { yaw: 180, pitch: 89, label: "up" },
     down:  { yaw: 180, pitch: -89, label: "down" }
@@ -509,24 +528,29 @@
     nx: "left",
     py: "up",
     ny: "down",
-    pz: "front",
-    nz: "back"
+    pz: "back",
+    nz: "front"
   };
 
   const NAMINGS = {
-    axis:        { label: "px nx py ny pz nz", tokens: { px: "px", nx: "nx", py: "py", ny: "ny", pz: "pz", nz: "nz" } },
-    axisWords:   { label: "right left top bottom front back", tokens: { px: "right", nx: "left", py: "top", ny: "bottom", pz: "front", nz: "back" } },
-    axisWordsCap:{ label: "Right Left Top Bottom Front Back", tokens: { px: "Right", nx: "Left", py: "Top", ny: "Bottom", pz: "Front", nz: "Back" } },
-    initials:    { label: "r l u d f b", tokens: { px: "r", nx: "l", py: "u", ny: "d", pz: "f", nz: "b" } },
-    fullWords:   { label: "front back right left up down", tokens: { px: "right", nx: "left", py: "up", ny: "down", pz: "front", nz: "back" } },
-    signed:      { label: "+X -X +Y -Y +Z -Z", tokens: { px: "+X", nx: "-X", py: "+Y", ny: "-Y", pz: "+Z", nz: "-Z" } },
-    posneg:      { label: "posx negx posy negy posz negz", tokens: { px: "posx", nx: "negx", py: "posy", ny: "negy", pz: "posz", nz: "negz" } },
+    // Standard cubemaps use front = -Z and right = +X (Pannellum's CSS
+    // fallback convention), so Z tokens are swapped relative to the internal
+    // CSS face roles: the +Z role is the back face and loads the front image.
+    axis:        { label: "px nx py ny nz pz", tokens: { px: "px", nx: "nx", py: "py", ny: "ny", pz: "nz", nz: "pz" } },
+    axisWords:   { label: "right left top bottom back front", tokens: { px: "right", nx: "left", py: "top", ny: "bottom", pz: "back", nz: "front" } },
+    axisWordsCap:{ label: "Right Left Top Bottom Back Front", tokens: { px: "Right", nx: "Left", py: "Top", ny: "Bottom", pz: "Back", nz: "Front" } },
+    initials:    { label: "r l u d b f", tokens: { px: "r", nx: "l", py: "u", ny: "d", pz: "b", nz: "f" } },
+    fullWords:   { label: "right left up down back front", tokens: { px: "right", nx: "left", py: "up", ny: "down", pz: "back", nz: "front" } },
+    signed:      { label: "+X -X +Y -Y -Z +Z", tokens: { px: "+X", nx: "-X", py: "+Y", ny: "-Y", pz: "-Z", nz: "+Z" } },
+    posneg:      { label: "posx negx posy negy negz posz", tokens: { px: "posx", nx: "negx", py: "posy", ny: "negy", pz: "negz", nz: "posz" } },
     num0:        { label: "0 1 2 3 4 5", positional: true },
     num1:        { label: "1 2 3 4 5 6", positional: true },
     pad0:        { label: "00 01 02 03 04 05", positional: true },
     pad1:        { label: "01 02 03 04 05 06", positional: true },
     capsA:       { label: "A B C D E F", positional: true },
-    lowerA:      { label: "a b c d e f", positional: true }
+    lowerA:      { label: "a b c d e f", positional: true },
+    // three.js cubemaps swap pos-x/neg-x because three.js is right-handed.
+    threePosNeg: { label: "negx posx posy negy posz negz (three.js)", tokens: { px: "negx", nx: "posx", py: "posy", ny: "negy", pz: "posz", nz: "negz" } }
   };
 
   const ORDERS = {
@@ -587,7 +611,7 @@
   const failedList = document.getElementById("failedList");
   const retryFailedButton = document.getElementById("retryFailed");
 
-  let yaw = 180;
+  let yaw = 0;
   let pitch = 0;
   let zoom = 0;
   let loadToken = 0;
@@ -686,6 +710,10 @@
       el.dataset.face = face.id;
       el.dataset.label = token;
       el.title = `${face.label} → ${token}`;
+
+      const image = document.createElement("div");
+      image.className = "face-image";
+      el.append(image);
       return el;
     });
     scene.replaceChildren(...nodes);
@@ -999,7 +1027,7 @@
 
   function resetView() {
     cancelViewAnimation();
-    yaw = 180;
+    yaw = 0;
     pitch = 0;
     zoom = 0;
     scheduleRender();
@@ -1111,7 +1139,7 @@
   function loadPresets() {
     const embeddedPresetsElement = document.getElementById("embeddedPresets");
     let loaded = [];
-    let shouldImportEmbedded = true;
+    let importedEmbeddedVersion = null;
     try {
       const stored = localStorage.getItem(PRESET_KEY);
       const parsed = JSON.parse(stored || "[]");
@@ -1128,7 +1156,7 @@
       setStatus("Could not read saved presets in this browser.", true);
     }
     try {
-      shouldImportEmbedded = localStorage.getItem(EMBEDDED_PRESETS_KEY) !== "1";
+      importedEmbeddedVersion = localStorage.getItem(EMBEDDED_PRESETS_KEY);
     } catch (_) {
       setStatus("Could not check whether the embedded preset was initialized.", true);
     }
@@ -1136,22 +1164,22 @@
     try {
       const embedded = JSON.parse(embeddedPresetsElement.textContent || "[]");
       if (!Array.isArray(embedded)) throw new TypeError("Embedded presets must be an array.");
-      const validEmbedded = embedded.filter(validPreset);
-      if (shouldImportEmbedded && validEmbedded.length) {
-        validEmbedded.forEach((item) => {
-          const exists = loaded.some((preset) => preset.name.toLowerCase() === item.name.trim().toLowerCase());
-          if (!exists) {
-            loaded.push({
-              name: item.name.trim(),
-              url: item.url,
-              naming: item.naming,
-              order: item.order
-            });
-          }
+      const validEmbedded = embedded.filter(validPreset).map((item) => ({
+        name: item.name.trim(),
+        url: item.url,
+        naming: item.naming,
+        order: item.order
+      }));
+      const embeddedVersion = JSON.stringify(validEmbedded);
+      if (validEmbedded.length && embeddedVersion !== importedEmbeddedVersion) {
+        validEmbedded.forEach((preset) => {
+          const existing = loaded.findIndex((item) => item.name.toLowerCase() === preset.name.toLowerCase());
+          if (existing >= 0) loaded[existing] = preset;
+          else loaded.push(preset);
         });
         try {
           localStorage.setItem(PRESET_KEY, JSON.stringify(loaded));
-          localStorage.setItem(EMBEDDED_PRESETS_KEY, "1");
+          localStorage.setItem(EMBEDDED_PRESETS_KEY, embeddedVersion);
         } catch (_) {
           setStatus("Could not save the embedded preset in this browser.", true);
         }
@@ -1191,7 +1219,7 @@
     deletePresetButton.disabled = presets.length === 0;
   }
 
-  function applyPreset(index) {
+  function applyPreset(index, deferLoad = false) {
     const preset = presets[index];
     if (!preset) return;
 
@@ -1207,7 +1235,7 @@
     syncOrderControl();
 
     if (preset.url.trim()) {
-      loadPanorama();
+      if (!deferLoad) loadPanorama();
     } else {
       writeUrl();
       buildFaces();
@@ -1492,19 +1520,36 @@
   zoomSlider.max = String(MAX_ZOOM);
   window.addEventListener("resize", updateFovReadout);
 
+  const initialSearch = location.search;
+  const initialParams = new URLSearchParams(initialSearch);
+  const hasInitialControls = ["url", "uri", "faceUrl", "naming", "n", "order", "o"]
+    .some((key) => initialParams.has(key));
+
+  setToolbarCollapsed(true, false);
   try {
-    const savedNaming = localStorage.getItem("pano-naming");
-    if (savedNaming && NAMINGS[savedNaming]) namingSelect.value = savedNaming;
-
-    const savedOrder = localStorage.getItem("pano-order");
-    if (savedOrder && ORDERS[savedOrder]) orderSelect.value = savedOrder;
-
-    setToolbarCollapsed(localStorage.getItem("pano-toolbar-collapsed") !== "0", false);
     setThumbsCollapsed(localStorage.getItem("pano-thumbs-collapsed") === "1", false);
   } catch (_) {}
 
   presets = loadPresets();
   renderPresetOptions();
+
+  if (presets.length) presetSelect.value = "0";
+
+  let presetApplied = false;
+  if (!hasInitialControls && presets.length) {
+    applyPreset(0, true);
+    presetApplied = true;
+  }
+
+  if (!presetApplied) {
+    try {
+      const savedNaming = localStorage.getItem("pano-naming");
+      if (savedNaming && NAMINGS[savedNaming]) namingSelect.value = savedNaming;
+
+      const savedOrder = localStorage.getItem("pano-order");
+      if (savedOrder && ORDERS[savedOrder]) orderSelect.value = savedOrder;
+    } catch (_) {}
+  }
 
   window.addEventListener("popstate", () => {
     const hasUrl = applyParamsFromSearch(location.search);
@@ -1515,14 +1560,14 @@
     if (hasUrl) loadPanorama();
   });
 
-  const uriHasUrl = applyParamsFromSearch(location.search);
+  const uriHasUrl = applyParamsFromSearch(initialSearch);
 
   syncOrderControl();
   buildFaces();
   updateFaceHint();
   render();
 
-  if (uriHasUrl) loadPanorama();
+  if (uriHasUrl || presetApplied) loadPanorama();
 })();
 </script>
 </body>
