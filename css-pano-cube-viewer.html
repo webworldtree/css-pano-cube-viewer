@@ -404,35 +404,10 @@
         <input id="url" type="url" spellcheck="false"
                placeholder="https://example.com/pano_%.jpg"
                autocomplete="off">
-        <label for="naming">Naming</label>
-        <select id="naming">
-          <option value="axis">px nx py ny nz pz</option>
-          <option value="axisWords">right left top bottom back front</option>
-          <option value="axisWordsCap">Right Left Top Bottom Back Front</option>
-          <option value="initials">r l u d b f</option>
-          <option value="fullWords">right left up down back front</option>
-          <option value="signed">+X -X +Y -Y -Z +Z</option>
-          <option value="posneg">posx negx posy negy negz posz</option>
-          <option value="num0">0 1 2 3 4 5</option>
-          <option value="num1">1 2 3 4 5 6</option>
-          <option value="pad0">00 01 02 03 04 05</option>
-          <option value="pad1">01 02 03 04 05 06</option>
-          <option value="capsA">A B C D E F</option>
-          <option value="lowerA">a b c d e f</option>
-          <option value="threePosNeg">negx posx posy negy posz negz (three.js)</option>
-        </select>
-        <label for="order">Order</label>
-        <select id="order">
-          <option value="axis">Right, Left, Up, Down, Front, Back</option>
-          <option value="frontRight">Front, Right, Back, Left, Up, Down</option>
-          <option value="frontBack">Front, Back, Right, Left, Up, Down</option>
-          <option value="rightLeft">Right, Left, Front, Back, Up, Down</option>
-          <option value="upDown">Up, Down, Front, Back, Right, Left</option>
-          <option value="alphabetical">Back, Down, Front, Left, Right, Up</option>
-          <option value="frontBackLeftRight">Front, Back, Left, Right, Up, Down</option>
-          <option value="leftRight">Left, Right, Front, Back, Up, Down</option>
-          <option value="pecCubeTile">Left, Right, Front, Back, Up, Down</option>
-        </select>
+        <label for="naming">Filename style</label>
+        <select id="naming"></select>
+        <label for="order">Position order</label>
+        <select id="order"></select>
         <label for="preset">Preset</label>
         <select id="preset" aria-label="Saved presets">
           <option value="">— Saved presets —</option>
@@ -448,7 +423,7 @@
           <input id="zoom" type="range" min="-600" max="1500" step="1" value="0">
           <span id="fovValue" title="Horizontal field of view">—°</span>
         </div>
-        <div class="hint">Drag to pan · wheel/pinch to zoom · arrows pan · +/- zoom · 1–6 jump to faces · Home resets · F fullscreen · URI: ?url=…&amp;naming=0&amp;order=0&amp;yaw=…&amp;pitch=…&amp;zoom=…</div>
+        <div class="hint">Drag to pan · wheel/pinch to zoom · arrows pan · +/- zoom · 1–6 jump to faces · Home resets · F fullscreen · URI: ?url=…&amp;naming=axisShortZPos&amp;order=rludfb&amp;yaw=…&amp;pitch=…&amp;zoom=…</div>
         <div id="status" class="status">
           <span id="statusMessage">Enter a URL template with one %. Naming and order set the face tokens.</span>
           <span id="viewReadout" class="view-readout">yaw 0.0° · pitch 0.0° · zoom 0</span>
@@ -474,20 +449,20 @@
   {
     "name": "Park",
     "url": "https://threejs.org/examples/textures/cube/Park2/%.jpg",
-    "naming": 13,
-    "order": 0
+    "naming": "axisPosNegZNegXSwap",
+    "order": "rludfb"
   },
   {
     "name": "Test_Cartesian",
     "url": "https://raw.githubusercontent.com/webworldtree/css-pano-cube-viewer/refs/heads/main/test-images/test-cube-cartesian/%.jpg",
-    "naming": 0,
-    "order": 0
+    "naming": "axisShortZPos",
+    "order": "rludfb"
   },
   {
     "name": "Test_Directional",
     "url": "https://raw.githubusercontent.com/webworldtree/css-pano-cube-viewer/refs/heads/main/test-images/test-cube-directional/%.jpg",
-    "naming": 1,
-    "order": 0
+    "naming": "wordsTopBottom",
+    "order": "rludfb"
   }
 ]</script>
 <script>
@@ -532,46 +507,69 @@
     nz: "front"
   };
 
+  // ZPos/ZNeg says which Z token is the viewer-facing front image. XSwap is
+  // the right-handed three.js convention where px/posx belongs on the left.
+  const DEFAULT_NAMING = "axisShortZPos";
+  const DEFAULT_ORDER = "rludfb";
+  const hasOwn = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+
   const NAMINGS = {
-    // Standard cubemaps use front = -Z and right = +X (Pannellum's CSS
-    // fallback convention), so Z tokens are swapped relative to the internal
-    // CSS face roles: the +Z role is the back face and loads the front image.
-    axis:        { label: "px nx py ny nz pz", tokens: { px: "px", nx: "nx", py: "py", ny: "ny", pz: "nz", nz: "pz" } },
-    axisWords:   { label: "right left top bottom back front", tokens: { px: "right", nx: "left", py: "top", ny: "bottom", pz: "back", nz: "front" } },
-    axisWordsCap:{ label: "Right Left Top Bottom Back Front", tokens: { px: "Right", nx: "Left", py: "Top", ny: "Bottom", pz: "Back", nz: "Front" } },
-    initials:    { label: "r l u d b f", tokens: { px: "r", nx: "l", py: "u", ny: "d", pz: "b", nz: "f" } },
-    fullWords:   { label: "right left up down back front", tokens: { px: "right", nx: "left", py: "up", ny: "down", pz: "back", nz: "front" } },
-    signed:      { label: "+X -X +Y -Y -Z +Z", tokens: { px: "+X", nx: "-X", py: "+Y", ny: "-Y", pz: "-Z", nz: "+Z" } },
-    posneg:      { label: "posx negx posy negy negz posz", tokens: { px: "posx", nx: "negx", py: "posy", ny: "negy", pz: "negz", nz: "posz" } },
-    num0:        { label: "0 1 2 3 4 5", positional: true },
-    num1:        { label: "1 2 3 4 5 6", positional: true },
-    pad0:        { label: "00 01 02 03 04 05", positional: true },
-    pad1:        { label: "01 02 03 04 05 06", positional: true },
-    capsA:       { label: "A B C D E F", positional: true },
-    lowerA:      { label: "a b c d e f", positional: true },
-    // three.js cubemaps swap pos-x/neg-x because three.js is right-handed.
-    threePosNeg: { label: "negx posx posy negy posz negz (three.js)", tokens: { px: "negx", nx: "posx", py: "posy", ny: "negy", pz: "posz", nz: "negz" } }
+    axisShortZPos: { label: "px nx py ny nz pz", tokens: { px: "px", nx: "nx", py: "py", ny: "ny", pz: "nz", nz: "pz" } },
+    axisPosNegZPos: { label: "posx negx posy negy negz posz", tokens: { px: "posx", nx: "negx", py: "posy", ny: "negy", pz: "negz", nz: "posz" } },
+    axisSignedZPos: { label: "+X -X +Y -Y -Z +Z", tokens: { px: "+X", nx: "-X", py: "+Y", ny: "-Y", pz: "-Z", nz: "+Z" } },
+    axisPosNegUnderscoreZNeg: { label: "pos_x neg_x pos_y neg_y pos_z neg_z", tokens: { px: "pos_x", nx: "neg_x", py: "pos_y", ny: "neg_y", pz: "pos_z", nz: "neg_z" } },
+    axisShortZNegXSwap: { label: "nx px py ny pz nz", tokens: { px: "nx", nx: "px", py: "py", ny: "ny", pz: "pz", nz: "nz" } },
+    axisPosNegZNegXSwap: { label: "negx posx posy negy posz negz", tokens: { px: "negx", nx: "posx", py: "posy", ny: "negy", pz: "posz", nz: "negz" } },
+
+    wordsTopBottom: { label: "right left top bottom back front", tokens: { px: "right", nx: "left", py: "top", ny: "bottom", pz: "back", nz: "front" } },
+    wordsTopBottomCap: { label: "Right Left Top Bottom Back Front", tokens: { px: "Right", nx: "Left", py: "Top", ny: "Bottom", pz: "Back", nz: "Front" } },
+    wordsUpDown: { label: "right left up down back front", tokens: { px: "right", nx: "left", py: "up", ny: "down", pz: "back", nz: "front" } },
+    wordsUpDownCap: { label: "Right Left Up Down Back Front", tokens: { px: "Right", nx: "Left", py: "Up", ny: "Down", pz: "Back", nz: "Front" } },
+    wordsInitials: { label: "r l u d b f", tokens: { px: "r", nx: "l", py: "u", ny: "d", pz: "b", nz: "f" } },
+    wordsInitialsCap: { label: "R L U D B F", tokens: { px: "R", nx: "L", py: "U", ny: "D", pz: "B", nz: "F" } },
+
+    wordsUnitySlots: { label: "SkyboxLeft SkyboxRight SkyboxUp SkyboxDown SkyboxBack SkyboxFront", tokens: { px: "SkyboxLeft", nx: "SkyboxRight", py: "SkyboxUp", ny: "SkyboxDown", pz: "SkyboxBack", nz: "SkyboxFront" } },
+    wordsRobloxSlots: { label: "SkyboxRt SkyboxLf SkyboxUp SkyboxDn SkyboxBk SkyboxFt", tokens: { px: "SkyboxRt", nx: "SkyboxLf", py: "SkyboxUp", ny: "SkyboxDn", pz: "SkyboxBk", nz: "SkyboxFt" } },
+
+    posNum0: { label: "0 1 2 3 4 5", positional: true },
+    posNum1: { label: "1 2 3 4 5 6", positional: true },
+    posPad0: { label: "00 01 02 03 04 05", positional: true },
+    posPad1: { label: "01 02 03 04 05 06", positional: true },
+    posAlphaUpper: { label: "A B C D E F", positional: true },
+    posAlphaLower: { label: "a b c d e f", positional: true }
   };
 
   const ORDERS = {
-    axis:               { label: "Right, Left, Up, Down, Front, Back", roles: ["px", "nx", "py", "ny", "pz", "nz"] },
-    frontRight:         { label: "Front, Right, Back, Left, Up, Down", roles: ["pz", "px", "nz", "nx", "py", "ny"] },
-    frontBack:          { label: "Front, Back, Right, Left, Up, Down", roles: ["pz", "nz", "px", "nx", "py", "ny"] },
-    rightLeft:          { label: "Right, Left, Front, Back, Up, Down", roles: ["px", "nx", "pz", "nz", "py", "ny"] },
-    upDown:             { label: "Up, Down, Front, Back, Right, Left", roles: ["py", "ny", "pz", "nz", "px", "nx"] },
-    alphabetical:       { label: "Back, Down, Front, Left, Right, Up", roles: ["nz", "ny", "pz", "nx", "px", "py"] },
-    frontBackLeftRight: { label: "Front, Back, Left, Right, Up, Down", roles: ["pz", "nz", "nx", "px", "py", "ny"] },
-    leftRight:          { label: "Left, Right, Front, Back, Up, Down", roles: ["nx", "px", "pz", "nz", "py", "ny"] },
-    pecCubeTile:        { label: "Left, Right, Front, Back, Up, Down", roles: ["nx", "px", "pz", "nz", "py", "ny"] }
+    rludfb: { label: "Right, Left, Up, Down, Front, Back", roles: ["px", "nx", "py", "ny", "nz", "pz"] },
+    frblud: { label: "Front, Right, Back, Left, Up, Down", roles: ["nz", "px", "pz", "nx", "py", "ny"] },
+    rludbf: { label: "Right, Left, Up, Down, Back, Front", roles: ["px", "nx", "py", "ny", "pz", "nz"] },
+    fblrud: { label: "Front, Back, Left, Right, Up, Down", roles: ["nz", "pz", "nx", "px", "py", "ny"] },
+    fbrlud: { label: "Front, Back, Right, Left, Up, Down", roles: ["nz", "pz", "px", "nx", "py", "ny"] },
+    rlfbud: { label: "Right, Left, Front, Back, Up, Down", roles: ["px", "nx", "nz", "pz", "py", "ny"] },
+    lrfbud: { label: "Left, Right, Front, Back, Up, Down", roles: ["nx", "px", "nz", "pz", "py", "ny"] },
+    udfbrl: { label: "Up, Down, Front, Back, Right, Left", roles: ["py", "ny", "nz", "pz", "px", "nx"] },
+    bdflru: { label: "Back, Down, Front, Left, Right, Up", roles: ["pz", "ny", "nz", "nx", "px", "py"] }
   };
 
+  const NAMING_GROUPS = [
+    { label: "Axis and signed names", ids: ["axisShortZPos", "axisPosNegZPos", "axisSignedZPos", "axisPosNegUnderscoreZNeg", "axisShortZNegXSwap", "axisPosNegZNegXSwap"] },
+    { label: "Word names", ids: ["wordsTopBottom", "wordsTopBottomCap", "wordsUpDown", "wordsUpDownCap", "wordsInitials", "wordsInitialsCap"] },
+    { label: "Platform slot names", ids: ["wordsUnitySlots", "wordsRobloxSlots"] },
+    { label: "Positional names", ids: ["posNum0", "posNum1", "posPad0", "posPad1", "posAlphaUpper", "posAlphaLower"] }
+  ];
+
+  const ORDER_GROUPS = [
+    { label: "Common orders", ids: ["rludfb", "frblud", "rludbf", "fblrud"] },
+    { label: "Alternate orders", ids: ["fbrlud", "rlfbud", "lrfbud", "udfbrl", "bdflru"] }
+  ];
+
   const POSITIONAL = {
-    num0:  ["0",  "1",  "2",  "3",  "4",  "5"],
-    num1:  ["1",  "2",  "3",  "4",  "5",  "6"],
-    pad0:  ["00", "01", "02", "03", "04", "05"],
-    pad1:  ["01", "02", "03", "04", "05", "06"],
-    capsA: ["A",  "B",  "C",  "D",  "E",  "F"],
-    lowerA:["a",  "b",  "c",  "d",  "e",  "f"]
+    posNum0: ["0",  "1",  "2",  "3",  "4",  "5"],
+    posNum1: ["1",  "2",  "3",  "4",  "5",  "6"],
+    posPad0: ["00", "01", "02", "03", "04", "05"],
+    posPad1: ["01", "02", "03", "04", "05", "06"],
+    posAlphaUpper: ["A", "B", "C", "D", "E", "F"],
+    posAlphaLower: ["a", "b", "c", "d", "e", "f"]
   };
 
   const SIZE = 900;
@@ -627,6 +625,23 @@
   const normalizeYaw = (value) => ((value % 360) + 360) % 360;
   const round1 = (value) => Math.round(value * 10) / 10;
 
+  function populateSelect(select, groups, definitions) {
+    const fragment = document.createDocumentFragment();
+    groups.forEach((group) => {
+      const optgroup = document.createElement("optgroup");
+      optgroup.label = group.label;
+      group.ids.forEach((id) => {
+        if (!hasOwn(definitions, id)) return;
+        const option = document.createElement("option");
+        option.value = id;
+        option.textContent = definitions[id].label;
+        optgroup.append(option);
+      });
+      fragment.append(optgroup);
+    });
+    select.replaceChildren(fragment);
+  }
+
   function scheduleRender() {
     if (!rafId) rafId = requestAnimationFrame(render);
   }
@@ -675,11 +690,11 @@
   }
 
   function tokenFor(role) {
-    const naming = NAMINGS[namingSelect.value] || NAMINGS.axis;
+    const naming = NAMINGS[namingSelect.value] || NAMINGS[DEFAULT_NAMING];
     if (!naming.positional) return naming.tokens[role];
 
-    const labels = POSITIONAL[namingSelect.value] || POSITIONAL.num0;
-    const order = ORDERS[orderSelect.value] || ORDERS.axis;
+    const labels = POSITIONAL[namingSelect.value] || POSITIONAL.posNum0;
+    const order = ORDERS[orderSelect.value] || ORDERS[DEFAULT_ORDER];
     const index = order.roles.indexOf(role);
     return labels[index >= 0 ? index : 0];
   }
@@ -698,7 +713,7 @@
   function updateFaceHint() {
     const orderNote = orderSelect.disabled
       ? ""
-      : ` [order: ${(ORDERS[orderSelect.value] || ORDERS.axis).label}]`;
+      : ` [order: ${(ORDERS[orderSelect.value] || ORDERS[DEFAULT_ORDER]).label}]`;
     setStatus(`Enter a URL template with one %. Faces: ${resolvedTokens().join(" ")}${orderNote}.`);
   }
 
@@ -793,8 +808,8 @@
     return /(^|[^%])%(?!%)/.test(template);
   }
 
-  // Query params: url (or uri), naming, order, yaw, pitch, zoom.
-  // Indexes are 0-based; view angles are in degrees.
+  // Query params: url, naming, order, yaw, pitch, zoom.
+  // Naming and order are stable string IDs; view angles are in degrees.
   function numberParam(params, key, min, max, fallback) {
     const raw = params.get(key);
     if (raw === null || raw.trim() === "") return fallback;
@@ -804,23 +819,14 @@
 
   function applyParamsFromSearch(search) {
     const params = new URLSearchParams(search);
-    const template = params.has("url") ? params.get("url")
-      : params.has("uri") ? params.get("uri")
-      : params.has("faceUrl") ? params.get("faceUrl")
-      : null;
+    const template = params.get("url");
     if (template !== null) urlInput.value = template;
 
-    const namingIndex = params.get("naming") ?? params.get("n");
-    if (namingIndex !== null && /^\d+$/.test(namingIndex)) {
-      const index = Number(namingIndex);
-      if (index >= 0 && index < namingSelect.options.length) namingSelect.selectedIndex = index;
-    }
+    const naming = params.get("naming");
+    if (naming !== null && hasOwn(NAMINGS, naming)) namingSelect.value = naming;
 
-    const orderIndex = params.get("order") ?? params.get("o");
-    if (orderIndex !== null && /^\d+$/.test(orderIndex)) {
-      const index = Number(orderIndex);
-      if (index >= 0 && index < orderSelect.options.length) orderSelect.selectedIndex = index;
-    }
+    const order = params.get("order");
+    if (order !== null && hasOwn(ORDERS, order)) orderSelect.value = order;
 
     yaw = normalizeYaw(numberParam(params, "yaw", -Infinity, Infinity, yaw));
     pitch = numberParam(params, "pitch", -89, 89, pitch);
@@ -841,8 +847,8 @@
     next.searchParams.delete("faceUrl");
     next.searchParams.delete("n");
     next.searchParams.delete("o");
-    next.searchParams.set("naming", String(Math.max(0, namingSelect.selectedIndex)));
-    next.searchParams.set("order", String(Math.max(0, orderSelect.selectedIndex)));
+    next.searchParams.set("naming", namingSelect.value);
+    next.searchParams.set("order", orderSelect.value);
     next.searchParams.set("yaw", round1(normalizeYaw(yaw)).toFixed(1));
     next.searchParams.set("pitch", round1(pitch).toFixed(1));
     next.searchParams.set("zoom", String(Math.round(zoom)));
@@ -1132,8 +1138,8 @@
     return Boolean(item)
       && typeof item.name === "string" && item.name.trim()
       && typeof item.url === "string"
-      && Number.isInteger(item.naming) && item.naming >= 0 && item.naming < namingSelect.options.length
-      && Number.isInteger(item.order) && item.order >= 0 && item.order < orderSelect.options.length;
+      && typeof item.naming === "string" && hasOwn(NAMINGS, item.naming)
+      && typeof item.order === "string" && hasOwn(ORDERS, item.order);
   }
 
   function loadPresets() {
@@ -1224,8 +1230,8 @@
     if (!preset) return;
 
     urlInput.value = preset.url;
-    namingSelect.selectedIndex = preset.naming;
-    orderSelect.selectedIndex = preset.order;
+    namingSelect.value = preset.naming;
+    orderSelect.value = preset.order;
 
     try {
       localStorage.setItem("pano-naming", namingSelect.value);
@@ -1253,8 +1259,8 @@
     const entry = {
       name,
       url: urlInput.value.trim(),
-      naming: Math.max(0, namingSelect.selectedIndex),
-      order: Math.max(0, orderSelect.selectedIndex)
+      naming: namingSelect.value,
+      order: orderSelect.value
     };
     const existing = presets.findIndex((preset) => preset.name.toLowerCase() === name.toLowerCase());
 
@@ -1520,9 +1526,12 @@
   zoomSlider.max = String(MAX_ZOOM);
   window.addEventListener("resize", updateFovReadout);
 
+  populateSelect(namingSelect, NAMING_GROUPS, NAMINGS);
+  populateSelect(orderSelect, ORDER_GROUPS, ORDERS);
+
   const initialSearch = location.search;
   const initialParams = new URLSearchParams(initialSearch);
-  const hasInitialControls = ["url", "uri", "faceUrl", "naming", "n", "order", "o"]
+  const hasInitialControls = ["url", "naming", "order"]
     .some((key) => initialParams.has(key));
 
   setToolbarCollapsed(true, false);
@@ -1560,14 +1569,14 @@
     if (hasUrl) loadPanorama();
   });
 
-  const uriHasUrl = applyParamsFromSearch(initialSearch);
+  const hasUrlParam = applyParamsFromSearch(initialSearch);
 
   syncOrderControl();
   buildFaces();
   updateFaceHint();
   render();
 
-  if (uriHasUrl || presetApplied) loadPanorama();
+  if (hasUrlParam || presetApplied) loadPanorama();
 })();
 </script>
 </body>
